@@ -1,2 +1,6 @@
 include LICENSE.txt
 include README.md
+include conftest.py
+include pytest.ini
+include requirements.txt
+recursive-include eodclient/tests *.py

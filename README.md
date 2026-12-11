@@ -118,4 +118,5 @@ Run a single test:
 
 ## License
 
-MIT. See [LICENSE.txt](LICENSE.txt).
+MIT. See
+[LICENSE.txt](https://github.com/surfer190/EOD-Historical-Data-client/blob/master/LICENSE.txt).
