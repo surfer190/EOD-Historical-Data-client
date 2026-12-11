@@ -1,80 +1,55 @@
 from ._http import get_json
-from .errors import InvalidExchangeCodeError, ExchangeCodeRequiredError
+from .errors import (
+    EODAPIError,
+    ExchangeCodeRequiredError,
+    InvalidExchangeCodeError
+)
 
-__all__ = ['Exchange']
+__all__ = ['Exchange', 'get_exchange_codes']
 
-EXCHANGE_CODES = [
-    {'code': 'US', 'name': 'USA Stocks'},
-    {'code': 'LSE', 'name': 'London Exchange'},
-    {'code': 'TO', 'name': 'Toronto Exchange'},
-    {'code': 'V', 'name': 'TSX Venture Exchange'},
-    {'code': 'BE', 'name': 'Berlin Exchange'},
-    {'code': 'HM', 'name': 'Hamburg Exchange'},
-    {'code': 'XETRA', 'name': 'XETRA Exchange'},
-    {'code': 'DU', 'name': 'Dusseldorf Exchange'},
-    {'code': 'MU', 'name': 'Munich Exchange'},
-    {'code': 'HA', 'name': 'Hanover Exchange'},
-    {'code': 'STU', 'name': 'Stuttgart Exchange'},
-    {'code': 'F', 'name': 'Frankfurt Exchange'},
-    {'code': 'VI', 'name': 'Vienna Exchange'},
-    {'code': 'MI', 'name': 'Borsa Italiana'},
-    {'code': 'PA', 'name': 'Euronext Paris'},
-    {'code': 'BR', 'name': 'Euronext Brussels'},
-    {'code': 'MC', 'name': 'Madrid Exchange'},
-    {'code': 'AS', 'name': 'Euronext Amsterdam'},
-    {'code': 'VX', 'name': 'Swiss Exchange'},
-    {'code': 'LS', 'name': 'Euronext Lisbon'},
-    {'code': 'SW', 'name': 'SIX Swiss Exchange'},
-    {'code': 'ST', 'name': 'Stockholm Exchange'},
-    {'code': 'OL', 'name': 'Oslo Stock Exchange'},
-    {'code': 'CO', 'name': 'Coppenhagen Exchange'},
-    {'code': 'NB', 'name': 'Nasdaq Baltic'},
-    {'code': 'NFN', 'name': 'Nasdaq First North'},
-    {'code': 'IS', 'name': 'Iceland Exchange'},
-    {'code': 'HE', 'name': 'Helsinki Exchange'},
-    {'code': 'IR', 'name': 'Irish Exchange'},
-    {'code': 'TA', 'name': 'Tel Aviv Exchange'},
-    {'code': 'HK', 'name': 'Hong Kong Exchange'},
-    {'code': 'MCX', 'name': 'MICEX Russia'},
-    {'code': 'AU', 'name': 'Australian Exchange'},
-    {'code': 'KO', 'name': 'Korea Stock Exchange'},
-    {'code': 'NZ', 'name': 'New Zealand Exchange'},
-    {'code': 'NX', 'name': 'ETF-Euronext'},
-    {'code': 'SG', 'name': 'Singapore Exchange'},
-    {'code': 'BSE', 'name': 'Bombay Exchange'},
-    {'code': 'NSE', 'name': 'NSE (India)'},
-    {'code': 'SR', 'name': 'Saudi Arabia Exchange'},
-    {'code': 'BK', 'name': 'Thailand Exchange'},
-    {'code': 'TSE', 'name': 'Tokyo Stock Exchange'},
-    {'code': 'JSE', 'name': 'Johannesburg Exchange'},
-    {'code': 'KAR', 'name': 'Karachi Stock Exchange'},
-    {'code': 'JK', 'name': 'Jakarta Exchange'},
-    {'code': 'SHG', 'name': 'Shanghai Exchange'},
-    {'code': 'SHE', 'name': 'Shenzhen Exchange'},
-    {'code': 'KLSE', 'name': 'Kuala Lumpur Exchange'},
-    {'code': 'SA', 'name': 'Sao Paolo Exchange'},
-    {'code': 'MX', 'name': 'Mexican Exchange'},
-    {'code': 'IL', 'name': 'London IL'},
-    {'code': 'FOREX', 'name': 'FOREX'},
-    {'code': 'COMM', 'name': 'Commodities'},
-    {'code': 'INDX', 'name': 'Indexes'},
-    {'code': 'CC', 'name': 'Cryptocurrencies'},
-    {'code': 'TW', 'name': 'Taiwan Exchange'},
-    {'code': 'SN', 'name': 'Chilean Stock Exchange'},
-    {'code': 'BOND', 'name': 'Bond Virtual Exchange'},
-    {'code': 'EUFUND', 'name': 'Europe Fund Virtual Exchange'},
-    {'code': 'RUFUND', 'name': 'Russsia Fund Virtual Exchange'},
-    {'code': 'BA', 'name': 'Buenos Aires Exchange'},
-    {'code': 'BUD', 'name': 'Budapest Stock Exchange'},
-    {'code': 'KQ', 'name': 'KOSDAQ'},
-    {'code': 'IC', 'name': 'Iceland Exchange'},
-    {'code': 'PSE', 'name': 'Philippine Stock Exchange'},
-    {'code': 'WAR', 'name': 'Warsaw Stock Exchange'},
-    {'code': 'AT', 'name': 'Athens Exchange'},
-    {'code': 'TWO', 'name': 'Taiwan OTC Exchange'},
-    {'code': 'VN', 'name': 'Vietnam Stocks'},
-    {'code': 'LU', 'name': 'Luxembourg Stock Exchange'}
-]
+EXCHANGE_LIST_URL = 'https://eodhistoricaldata.com/api/exchanges-list/'
+
+_exchange_codes = None
+
+
+def get_exchange_codes(refresh=False):
+    '''Return the exchanges supported by EOD, cached for this process'''
+    global _exchange_codes
+
+    if _exchange_codes is None or refresh:
+        payload = get_json(
+            EXCHANGE_LIST_URL,
+            params={'fmt': 'json'}
+        )
+        if not isinstance(payload, list):
+            raise EODAPIError(
+                'Expected a list of exchanges from EOD',
+                status_code=200,
+                url=EXCHANGE_LIST_URL,
+            )
+
+        codes = []
+        for exchange in payload:
+            if not isinstance(exchange, dict):
+                continue
+            code = exchange.get('Code')
+            if not code:
+                continue
+            codes.append({
+                'code': code,
+                'name': exchange.get('Name') or code,
+            })
+
+        if not codes:
+            raise EODAPIError(
+                'EOD returned no usable exchange codes',
+                status_code=200,
+                url=EXCHANGE_LIST_URL,
+            )
+
+        _exchange_codes = codes
+
+    return _exchange_codes
 
 
 class Exchange(object):
@@ -85,9 +60,9 @@ class Exchange(object):
         is required'''
         if exchange_code is None:
             raise ExchangeCodeRequiredError(
-                message='An exchange code is required to initiatile an exchange'
+                'An exchange code is required to initialise an exchange'
             )
-        codes = [exchange['code'] for exchange in EXCHANGE_CODES]
+        codes = [exchange['code'] for exchange in get_exchange_codes()]
         if exchange_code not in codes:
             codes = ', '.join(codes)
             raise InvalidExchangeCodeError(
@@ -98,9 +73,11 @@ class Exchange(object):
 
     def get_symbols(self):
         '''Get all the symbols in the exchange'''
-        path = f'https://eodhistoricaldata.com/api/exchanges/{self.exchange_code}'
+        path = (
+            'https://eodhistoricaldata.com/api/exchanges/'
+            f'{ self.exchange_code }'
+        )
         return get_json(
             path,
             params={'fmt': 'json'}
         )
-

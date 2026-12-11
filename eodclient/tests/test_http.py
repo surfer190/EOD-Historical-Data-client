@@ -244,7 +244,11 @@ class HTTPErrorTests(unittest.TestCase):
         self.assertEqual(response[0]['code'], 'AAPL.US')
 
     @responses.activate
-    def test_valid_exchange_symbols(self):
+    @mock.patch(
+        'eodclient.exchange.get_exchange_codes',
+        return_value=[{'code': 'US', 'name': 'USA Stocks'}]
+    )
+    def test_valid_exchange_symbols(self, get_exchange_codes):
         responses.add(
             responses.GET,
             EXCHANGE_URL,
