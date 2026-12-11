@@ -4,11 +4,16 @@ A client for interacting with [https://eodhistoricaldata.com/](https://eodhistor
 
 ## Run the tests
 
-    EOD_API_KEY='your-key-here' nosetests -s
+The test suite is offline and uses `responses`; it does not need a real API
+key or network access. `conftest.py` supplies a dummy key for pytest:
+
+    python -m pytest
+
+The original nose runner still works once a dummy key is set:
+
+    EOD_API_KEY='test-api-token' nosetests -s
 
 Use `-s` for stdout of `pdb` to be output immediately
-
-Sometimes it is easier to add your key to the environment
 
 ## Structure
 
@@ -18,6 +23,14 @@ Sometimes it is easier to add your key to the environment
 ## Getting Started
 
     pip install eodclient
+
+## API key
+
+The package reads `EOD_API_KEY` when it is imported. A missing, empty or
+whitespace-only value raises `APIKeyMissingError` immediately, before any
+request is made. Set the variable before importing `eodclient`.
+`APIKeyMissingError` is a subclass of `EODAPIError`, so one handler can cover
+configuration and request failures.
 
 ## Usage
 
@@ -54,6 +67,36 @@ Sometimes it is easier to add your key to the environment
         ]
     )
     data = symbols.get_real_time()
+
+## Error handling
+
+Every HTTP, connection, timeout and JSON decoding failure is raised as
+`EODAPIError`. It carries the status code, redacted URL, content type,
+`Retry-After` header and a body preview, and it subclasses
+`requests.RequestException` so existing handlers keep working.
+
+    import logging
+
+    from eodclient import Symbol
+    from eodclient.errors import EODAPIError
+
+    logger = logging.getLogger(__name__)
+
+    try:
+        data = Symbol("AAPL", "US").get_real_time()
+    except EODAPIError as exc:
+        logger.warning(
+            "EOD failed: status=%s url=%s body=%s",
+            exc.status_code,
+            exc.url,
+            exc.body,
+        )
+
+The API token is removed from the exception message, `url` and `body`.
+`get_end_of_day()` still raises `SymbolNotFoundError` on HTTP 404, chained
+from the underlying `EODAPIError`.
+
+The request timeout defaults to 10 seconds. Set `EOD_TIMEOUT` to override it.
 
 ## Uploading to pYpi
 

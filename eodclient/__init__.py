@@ -1,23 +1,9 @@
-'''Initialise the eod client with api tokem in session'''
+'''Initialise the eod client with api token in session'''
 
-import os
-import requests
+from ._http import EOD_API_KEY, session
+from .errors import EODAPIError
 
-from .errors import APIKeyMissingError
-
-__all__ = []
-
-EOD_API_KEY = os.environ.get('EOD_API_KEY', None)
-
-if EOD_API_KEY is None:
-    raise APIKeyMissingError(
-        "All methods require an EOD_API_KEY env variable from "
-        "https://eodhistoricaldata.com/"
-    )
-
-session = requests.Session()
-session.params = {}
-session.params['api_token'] = EOD_API_KEY
+__all__ = ['EODAPIError']
 
 from .symbol import *
 __all__ += symbol.__all__

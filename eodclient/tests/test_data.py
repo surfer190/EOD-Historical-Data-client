@@ -1,12 +1,60 @@
+import json
+import re
 import unittest
+from urllib.parse import parse_qs, urlsplit
 
-import vcr
+import responses
 
 from eodclient import *
 from eodclient.errors import (
     IncorrectDateFormatError,
     SymbolNotFoundError
 )
+
+REALTIME_BASE = 'https://eodhistoricaldata.com/api/real-time'
+EOD_BASE = 'https://eodhistoricaldata.com/api/eod'
+
+
+def realtime_payload(code='AAPL.US'):
+    '''Build a real-time payload in the order EOD returns its keys'''
+    return {
+        'code': code,
+        'timestamp': 1531932050,
+        'gmtoffset': 0,
+        'open': 191.76,
+        'high': 191.8,
+        'low': 189.93,
+        'close': 190.045,
+        'volume': 9184018,
+        'previousClose': 191.45,
+        'change': -1.405,
+        'change_p': -0.73,
+    }
+
+
+def eod_payload(date='1980-12-12'):
+    '''Build an end of day payload in the order EOD returns its keys'''
+    return {
+        'date': date,
+        'open': 28.75,
+        'high': 28.87,
+        'low': 28.75,
+        'close': 28.75,
+        'adjusted_close': 0.4179,
+        'volume': 117258517,
+    }
+
+
+def realtime_callback(request):
+    '''Echo a real-time payload for every symbol in the request'''
+    path = urlsplit(request.url).path
+    query = parse_qs(urlsplit(request.url).query)
+    codes = [path.rsplit('/', 1)[-1]]
+    if query.get('s') and query['s'][0]:
+        codes.extend(query['s'][0].split(','))
+
+    body = [realtime_payload(code) for code in codes]
+    return 200, {'Content-Type': 'application/json'}, json.dumps(body)
 
 
 class DataTests(unittest.TestCase):
@@ -19,12 +67,16 @@ class DataTests(unittest.TestCase):
         'date', 'open', 'high', 'low', 'close',
         'adjusted_close', 'volume', ]
 
-    @vcr.use_cassette(
-        'eodclient/tests/vcr_cassettes/get-single-realtime.yml',
-        filter_query_parameters=['api_token']
-    )
+    @responses.activate
     def test_get_single_symbol(self):
         '''Test get a single symbol live data'''
+        responses.add(
+            responses.GET,
+            f'{ REALTIME_BASE }/AAPL.US',
+            json=realtime_payload(),
+            status=200,
+        )
+
         symbol_instance = Symbol(code='AAPL', exchange_code='US')
         response = symbol_instance.get_real_time()
 
@@ -34,12 +86,16 @@ class DataTests(unittest.TestCase):
             self.REALTIME_KEYS
         )
 
-    @vcr.use_cassette(
-        'eodclient/tests/vcr_cassettes/get-single-eod.yml',
-        filter_query_parameters=['api_token']
-    )
+    @responses.activate
     def test_get_eod_symbol(self):
         '''Test get a single symbol end of day data'''
+        responses.add(
+            responses.GET,
+            f'{ EOD_BASE }/AAPL.US',
+            json=[eod_payload(), eod_payload('1980-12-15')],
+            status=200,
+        )
+
         symbol_instance = Symbol(code='AAPL', exchange_code='US')
         response = symbol_instance.get_end_of_day()
 
@@ -50,14 +106,18 @@ class DataTests(unittest.TestCase):
             self.EOD_KEYS
         )
 
-    @vcr.use_cassette(
-        'eodclient/tests/vcr_cassettes/get-single-eod-from.yml',
-        filter_query_parameters=['api_token']
-    )
+    @responses.activate
     def test_get_eod_symbol_year(self):
         '''Test get a single symbol end of day data
         Since 2016-01-01
         '''
+        responses.add(
+            responses.GET,
+            f'{ EOD_BASE }/AAPL.US',
+            json=[eod_payload('2016-01-04'), eod_payload('2016-01-05')],
+            status=200,
+        )
+
         symbol_instance = Symbol(code='AAPL', exchange_code='US')
         response = symbol_instance.get_end_of_day(from_date='2016-01-01')
 
@@ -72,14 +132,18 @@ class DataTests(unittest.TestCase):
             '2016-01-04'
         )
 
-    @vcr.use_cassette(
-        'eodclient/tests/vcr_cassettes/get-single-eod-from-tfg.yml',
-        filter_query_parameters=['api_token']
-    )
+    @responses.activate
     def test_get_eod_symbol_tfg(self):
         '''Test get a single symbol end of day data
         Since 2018-02-04
         '''
+        responses.add(
+            responses.GET,
+            f'{ EOD_BASE }/TFG.JSE',
+            json=[eod_payload('2018-02-05'), eod_payload('2018-02-06')],
+            status=200,
+        )
+
         symbol_instance = Symbol(code='TFG', exchange_code='JSE')
         response = symbol_instance.get_end_of_day(from_date='2018-02-04')
 
@@ -94,28 +158,31 @@ class DataTests(unittest.TestCase):
             '2018-02-05'
         )
 
-    @vcr.use_cassette(
-        'eodclient/tests/vcr_cassettes/get-single-eod-404.yml',
-        filter_query_parameters=['api_token']
-    )
+    @responses.activate
     def test_symbol_not_found_eod(self):
         '''Test get a single symbol end of day data
         with no json (decodeError)
         '''
+        responses.add(
+            responses.GET,
+            f'{ EOD_BASE }/J055.JSE',
+            body='Not Found',
+            status=404,
+            content_type='text/html',
+        )
+
         symbol_instance = Symbol(code='J055', exchange_code='JSE')
         with self.assertRaises(SymbolNotFoundError):
-            response = symbol_instance.get_end_of_day(from_date='2018-02-04')
+            symbol_instance.get_end_of_day(from_date='2018-02-04')
 
-    @vcr.use_cassette(
-        'eodclient/tests/vcr_cassettes/get-single-eod-bad-from.yml',
-        filter_query_parameters=['api_token']
-    )
+    @responses.activate
     def test_get_eod_bad_from(self):
         '''Test get a single symbol with a bad from
         '''
         symbol_instance = Symbol(code='AAPL', exchange_code='US')
         with self.assertRaises(IncorrectDateFormatError):
-            response = symbol_instance.get_end_of_day(from_date='01-01-2016')
+            symbol_instance.get_end_of_day(from_date='01-01-2016')
+        self.assertEqual(len(responses.calls), 0)
 
     def test_init_without_params(self):
         '''Ensure a no code exception is raised when initialising without
@@ -129,12 +196,15 @@ class DataTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             symbol_instance = Symbol()
 
-    @vcr.use_cassette(
-        'eodclient/tests/vcr_cassettes/get-realtime-small.yml',
-        filter_query_parameters=['api_token']
-    )
+    @responses.activate
     def test_get_many_symbols(self):
         '''Test getting multiple symbol data'''
+        responses.add_callback(
+            responses.GET,
+            re.compile(re.escape(REALTIME_BASE) + r'/.*'),
+            callback=realtime_callback,
+        )
+
         symbol_set_instance = SymbolSet(
             [
                 {'code': 'AAPL', 'exchange_code': 'US'},
@@ -150,13 +220,17 @@ class DataTests(unittest.TestCase):
             list(response[0].keys()),
             self.REALTIME_KEYS
         )
+        self.assertEqual(len(response), 3)
 
-    @vcr.use_cassette(
-        'eodclient/tests/vcr_cassettes/get-realtime-large.yml',
-        filter_query_parameters=['api_token']
-    )
+    @responses.activate
     def test_more_than_15_split(self):
         '''Ensure a symbol list splits queries if more than 15'''
+        responses.add_callback(
+            responses.GET,
+            re.compile(re.escape(REALTIME_BASE) + r'/.*'),
+            callback=realtime_callback,
+        )
+
         symbol_set_instance = SymbolSet(
             [
                 {'code': 'AAPL', 'exchange_code': 'US'},
@@ -202,13 +276,17 @@ class DataTests(unittest.TestCase):
             len(response),
             33
         )
+        self.assertEqual(len(responses.calls), 2)
 
-    @vcr.use_cassette(
-        'eodclient/tests/vcr_cassettes/get-realtime-15.yml',
-        filter_query_parameters=['api_token']
-    )
+    @responses.activate
     def test_16_codes(self):
         '''Ensure a symbol list splits queries for 16'''
+        responses.add_callback(
+            responses.GET,
+            re.compile(re.escape(REALTIME_BASE) + r'/.*'),
+            callback=realtime_callback,
+        )
+
         symbol_set_instance = SymbolSet(
             [
                 {'code': 'AAPL', 'exchange_code': 'US'},
@@ -237,13 +315,17 @@ class DataTests(unittest.TestCase):
             len(response),
             16
         )
+        self.assertEqual(len(responses.calls), 1)
 
-    @vcr.use_cassette(
-        'eodclient/tests/vcr_cassettes/get-multiple.yml',
-        filter_query_parameters=['api_token']
-    )
+    @responses.activate
     def test_correct_code_queried(self):
         '''Ensure the correct code is queried'''
+        responses.add_callback(
+            responses.GET,
+            re.compile(re.escape(REALTIME_BASE) + r'/.*'),
+            callback=realtime_callback,
+        )
+
         symbolset = SymbolSet([
             {'code': 'SGL', 'exchange_code': 'JSE'},
             {'code': 'CML', 'exchange_code': 'JSE'},
@@ -279,11 +361,14 @@ class DataTests(unittest.TestCase):
                 ]
             )
 
-    @vcr.use_cassette(
-        'eodclient/tests/vcr_cassettes/get-realtime-unknown.yml',
-        filter_query_parameters=['api_token']
-    )
+    @responses.activate
     def test_unknown_codes(self):
+        responses.add_callback(
+            responses.GET,
+            re.compile(re.escape(REALTIME_BASE) + r'/.*'),
+            callback=realtime_callback,
+        )
+
         symbol_set_instance = SymbolSet(
             [
                 {'code': 'AAPL', 'exchange_code': 'BBL'},
@@ -300,12 +385,16 @@ class DataTests(unittest.TestCase):
             3
         )
 
-    @vcr.use_cassette(
-        'eodclient/tests/vcr_cassettes/get-realtime-single.yml',
-        filter_query_parameters=['api_token']
-    )
+    @responses.activate
     def test_single_symbolset(self):
         '''Test getting a single symbol with a set'''
+        responses.add(
+            responses.GET,
+            f'{ REALTIME_BASE }/AAPL.US',
+            json=realtime_payload(),
+            status=200,
+        )
+
         symbol_set_instance = SymbolSet(
             [
                 {'code': 'AAPL', 'exchange_code': 'US'},

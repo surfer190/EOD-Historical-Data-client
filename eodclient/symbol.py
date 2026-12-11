@@ -1,7 +1,8 @@
 import datetime
 
-from . import session
+from ._http import get_json
 from .errors import (
+    EODAPIError,
     IncorrectDateFormatError,
     SymbolDictRequiredError,
     SymbolListRequiredError,
@@ -22,11 +23,17 @@ class Symbol(object):
         '''Get the real time data for a symbol'''
         path = 'https://eodhistoricaldata.com/api/real-time/' \
                f'{ self.code }.{ self.exchange_code }'
-        response = session.get(
+        data = get_json(
             path,
             params={'fmt': 'json'}
         )
-        return response.json()
+        if not isinstance(data, dict):
+            raise EODAPIError(
+                'Expected a single real-time JSON object from EOD',
+                status_code=200,
+                url=path,
+            )
+        return data
 
     @staticmethod
     def get_date(date):
@@ -48,13 +55,15 @@ class Symbol(object):
 
         path = 'https://eodhistoricaldata.com/api/eod/' \
                f'{ self.code }.{ self.exchange_code }'
-        response = session.get(
-            path,
-            params=params
-        )
-        if response.status_code == 404:
-            raise SymbolNotFoundError()
-        return response.json()
+        try:
+            return get_json(
+                path,
+                params=params
+            )
+        except EODAPIError as exc:
+            if exc.status_code == 404:
+                raise SymbolNotFoundError() from exc
+            raise
 
 
 class SymbolSet(object):
@@ -84,16 +93,21 @@ class SymbolSet(object):
             the_rest_string = ','.join(
                 [f'{s.code}.{s.exchange_code}' for s in chunk[1:]]
             )
-            response = session.get(
+            result = get_json(
                 path,
                 params={
                     'fmt': 'json',
                     's': the_rest_string
                 }
             )
-            result = response.json()
             if isinstance(result, dict):
                 result = [result]
+            if not isinstance(result, list):
+                raise EODAPIError(
+                    'Expected a JSON object or list from EOD real-time',
+                    status_code=200,
+                    url=path,
+                )
             results = results + result
         return results
 

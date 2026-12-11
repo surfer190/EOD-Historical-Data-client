@@ -1,7 +1,5 @@
-from json.decoder import JSONDecodeError
+from ._http import get_json
 from .errors import InvalidExchangeCodeError, ExchangeCodeRequiredError
-
-from . import session
 
 __all__ = ['Exchange']
 
@@ -101,12 +99,8 @@ class Exchange(object):
     def get_symbols(self):
         '''Get all the symbols in the exchange'''
         path = f'https://eodhistoricaldata.com/api/exchanges/{self.exchange_code}'
-        response = session.get(
+        return get_json(
             path,
             params={'fmt': 'json'}
         )
-        try:
-            return response.json()
-        except JSONDecodeError:
-            return {'message': response.content.decode("utf-8")}
 
